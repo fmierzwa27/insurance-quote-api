@@ -18,6 +18,32 @@ at `.venv\Scripts\python.exe`. Open [Swagger UI](http://127.0.0.1:8000/docs),
 expand **POST /quotes**, choose **Try it out**, paste the example below and
 select **Execute**. Stop the server with Ctrl+C.
 
+## Run with Docker
+
+With Docker running in Linux container mode, open PowerShell in the project
+root. Build the image, then start a container from it.
+
+```powershell
+docker build -t insurance-quote-api:local .
+docker run --rm --name quote-api -p 127.0.0.1:8080:8000 insurance-quote-api:local
+```
+
+Open [Swagger UI](http://127.0.0.1:8080/docs) or use a second terminal
+to check the [example quote](#try-a-quote) over HTTP.
+
+```powershell
+uv run --no-project python scripts/check_api.py
+```
+
+The check expects HTTP 200 and an annual premium of `"1375.00"`. Stop the
+container with Ctrl+C in the first terminal. Docker removes the stopped
+container and keeps the image for the next run.
+
+The [Dockerfile](Dockerfile) installs the locked runtime dependencies in
+a build stage. The final image runs Uvicorn as an unprivileged user on
+port 8000. The port mapping exposes it only on the host's loopback address
+at port 8080, leaving the development server on port 8000 available.
+
 ## Continuous integration
 
 The [Tests workflow](.github/workflows/tests.yml) runs on Ubuntu with Python
@@ -34,6 +60,11 @@ the locked dependencies. The second runs the tests in that environment.
 On GitHub, the workflow also writes a coverage table to the run summary.
 FastAPI's TestClient calls the application directly, so the tests run without
 a separate Uvicorn process.
+
+The **Docker build and smoke test** job separately builds the image, starts
+a container and runs [the HTTP check](scripts/check_api.py) through its
+published port. It prints container logs if the check fails. The image
+stays on the runner.
 
 ## Measure test coverage
 

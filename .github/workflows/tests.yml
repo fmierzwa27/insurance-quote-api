@@ -31,3 +31,22 @@ jobs:
           uv run --no-sync pytest -q --cov=app --cov-branch
           --cov-report=term-missing
           --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"
+
+  container:
+    name: Docker build and smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the API image
+        run: docker build -t insurance-quote-api:ci .
+
+      - name: Check the published endpoint
+        run: |
+          docker run -d --name quote-api -p 127.0.0.1:8080:8000 insurance-quote-api:ci
+          trap 'docker rm -f quote-api' EXIT
+          python3 scripts/check_api.py || { docker logs quote-api; exit 1; }
