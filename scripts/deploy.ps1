@@ -42,18 +42,42 @@ Write-Output "Deploying $image"
 az containerapp update --resource-group $group --name $app --image $image -o none
 
 # While a revision starts, the public URL may still serve the previous image.
+$lastStatus = $null
 for ($attempt = 0; $attempt -lt 30; $attempt++) {
     $state = Get-QuoteAppProperties
+    $imageMatches = $state.template.containers[0].image -ceq $image
+    $latest = $state.latestRevisionName
+    $ready = $state.latestReadyRevisionName
+    $status = "Provisioning=$($state.provisioningState) latest=$latest ready=$ready imageMatches=$imageMatches"
+    if ($imageMatches -and $latest -and $state.provisioningState -eq 'Succeeded') {
+        if ($ready -eq $latest) {
+            Write-Output "Ready revision: $latest"
+            return
+        }
+
+        # With no replicas, the first HTTPS smoke request can trigger startup.
+        if (-not $ready) {
+            $revisions = az containerapp revision list --resource-group $group --name $app -o json |
+                ConvertFrom-Json
+            $revision = $revisions | Where-Object { $_.name -eq $latest }
+            $props = $revision.properties
+            $status += " running=$($props.runningState) traffic=$($props.trafficWeight)"
+            if ($props.active -and $props.trafficWeight -eq 100 -and
+                $props.runningState -eq 'ScaledToZero' -and
+                -not $props.provisioningError -and $props.healthState -ne 'Unhealthy' -and
+                $props.template.containers[0].image -ceq $image) {
+                Write-Output "Scaled-to-zero revision: $latest (100% traffic). Starting HTTPS smoke checks."
+                return
+            }
+        }
+    }
+    if ($status -ne $lastStatus) {
+        Write-Output $status
+        $lastStatus = $status
+    }
     if ($state.provisioningState -eq 'Failed') {
         throw 'Azure failed to provision the revision.'
     }
-    if ($state.template.containers[0].image -ceq $image -and
-        $state.latestRevisionName -and
-        $state.latestReadyRevisionName -eq $state.latestRevisionName -and
-        $state.provisioningState -eq 'Succeeded') {
-        Write-Output "Ready revision: $($state.latestReadyRevisionName)"
-        return
-    }
     Start-Sleep -Seconds 5
 }
-throw 'Timed out waiting for the requested image to be ready.'
+throw "Timed out waiting for the requested image. $lastStatus"

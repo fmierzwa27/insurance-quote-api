@@ -113,8 +113,12 @@ one at a time. Only the deployment job can request a GitHub OIDC token.
 3. The script pushes the image to `acrinsurancequote27.azurecr.io` with the
    Git commit SHA as its tag. It updates the existing `insurance-quote-api`
    app in `rg-insurance-quote-api` using the image's SHA-256 digest.
-4. Once Azure reports the expected image and the latest revision is ready,
-   the job runs the three [smoke checks](#check-a-running-api) over HTTPS.
+4. The job runs three [smoke checks](#check-a-running-api) over HTTPS once
+   Azure reports the expected image and the latest revision is ready.
+   If the ready revision name is empty, the first request can start a
+   scaled-to-zero revision. The script first verifies that the latest
+   revision is active, uses the expected digest and receives 100% of traffic.
+   All three checks must still pass.
 
 ### GitHub and Azure configuration
 
@@ -136,7 +140,7 @@ on the app. The separate runtime identity `id-insurance-quote-api` keeps
 ### Verify a release
 
 Open **Actions > Tests and Azure deployment** and select the run for the
-merged commit. Check the image digest, the ready revision name and all
+merged commit. Check the image digest, the revision name and all
 three `PASS` lines. If the artifact has expired, rerun all jobs for the
 current head of `main` to build and test a fresh image.
 
