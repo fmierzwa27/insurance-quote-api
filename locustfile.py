@@ -13,6 +13,7 @@ class QuoteUser(HttpUser):
             "driver_age": 24,
             "vehicle_value_pln": 50_000,
             "claims_last_3_years": 1,
+            "vehicle_mileage_km": 75_000,
         }
 
         with self.client.post(
