@@ -26,13 +26,43 @@ these commands from the project root using Python 3.12.
 
 ```powershell
 uv sync --locked
-uv run --no-sync pytest -q
+uv run --no-sync pytest -q --cov=app --cov-branch --cov-report=term-missing
 ```
 
 The first command checks that `uv.lock` matches `pyproject.toml` and installs
 the locked dependencies. The second runs the tests in that environment.
+On GitHub, the workflow also writes a coverage table to the run summary.
 FastAPI's TestClient calls the application directly, so the tests run without
 a separate Uvicorn process.
+
+## Measure test coverage
+
+Use the following commands in PowerShell to measure the application code,
+print uncovered line numbers and open the HTML report.
+
+```powershell
+uv run pytest -q --cov=app --cov-branch --cov-report=term-missing --cov-report=html
+Start-Process .\htmlcov\index.html
+```
+
+For comparison, run just the pricing tests and inspect the missing lines.
+
+```powershell
+uv run pytest tests/test_pricing.py -q --cov=app --cov-branch --cov-report=term-missing
+```
+
+The pricing tests call the calculator directly and leave `app/main.py`
+uncovered. Try the opposite experiment with a single HTTP request.
+
+```powershell
+uv run pytest tests/test_api.py::test_valid_quote_without_claims -q --cov=app --cov-branch
+```
+
+In the initial measurement, this one test executed all 23 statements.
+It used a 30-year-old driver and never exercised the young-driver surcharge.
+The age condition fits on one line, so the report counted zero branch
+destinations. The age 24 and 25 tests still matter because they check
+the exact point at which the surcharge stops.
 
 ## Try a quote
 

@@ -26,5 +26,8 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --locked
 
-      - name: Run the test suite
-        run: uv run --no-sync pytest -q
+      - name: Run tests and report coverage
+        run: >-
+          uv run --no-sync pytest -q --cov=app --cov-branch
+          --cov-report=term-missing
+          --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"
