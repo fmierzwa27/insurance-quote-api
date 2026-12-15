@@ -118,3 +118,13 @@ def test_maximum_vehicle_value(valid_payload):
 
     assert response.status_code == 200
     assert response.json() == {"annual_premium_pln": "20000.00"}
+
+
+def test_half_grosz_rounds_up_in_api(valid_payload):
+    valid_payload["driver_age"] = 18
+    valid_payload["vehicle_value_pln"] = 1_001
+
+    response = client.post("/quotes", json=valid_payload)
+
+    assert response.status_code == 200
+    assert response.json() == {"annual_premium_pln": "25.03"}
