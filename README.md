@@ -151,6 +151,37 @@ P95 rose from 6 ms to 13 ms between the 5-user and 20-user runs. The runs
 differed in duration and ramp-up, so repeat them with matching settings
 before drawing conclusions about scaling.
 
+### Native Uvicorn and Docker Desktop
+
+Two separate 60-second runs used the same Locust scenario on one Windows
+machine. Each run ramped up to 20 users at 2 users per second. Both server
+configurations used one Uvicorn worker with access logging enabled.
+
+| Server | Requests | Failures | Mean requests/s | Median | P95 | P99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native Uvicorn | 9,747 | 0 | 163.49 | 8 ms | 14 ms | 23 ms |
+| Docker Desktop | 9,461 | 0 | 159.94 | 11 ms | 19 ms | 25 ms |
+
+The Docker run handled 2.2% fewer requests per second and had a 5 ms
+higher P95. One run per configuration cannot isolate the effect of Docker
+from normal variation between runs.
+
+To repeat the comparison, start the [container](#run-with-docker) and
+run this command in a second PowerShell terminal.
+
+```powershell
+uv run locust --headless --host http://127.0.0.1:8080 -u 20 -r 2 -t 60s --only-summary
+```
+
+Stop the container and start the native server with access logging enabled.
+
+```powershell
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8001 --workers 1
+```
+
+Repeat the Locust command in the second terminal, changing only the target
+port from `8080` to `8001`.
+
 ## Try a quote
 
 ```json
