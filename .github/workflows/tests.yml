@@ -79,7 +79,6 @@ jobs:
       id-token: write
     env:
       AZURE_API_URL: ${{ vars.AZURE_API_URL }}
-      AZURE_CORE_OUTPUT: none
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -104,6 +103,7 @@ jobs:
       - name: Publish the image and wait for the deployed revision
         shell: pwsh
         env:
+          AZURE_CORE_OUTPUT: none
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/deploy.ps1
 
