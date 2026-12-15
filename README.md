@@ -64,6 +64,62 @@ The age condition fits on one line, so the report counted zero branch
 destinations. The age 24 and 25 tests still matter because they check
 the exact point at which the surcharge stops.
 
+## Run a local load test
+
+The [Locust scenario](locustfile.py) sends the example below to `POST /quotes`.
+Each virtual user waits 100 ms after each response. A request fails if it
+times out, returns a status other than 200 or returns anything other than
+the expected JSON object. The client timeout is five seconds.
+
+Start a single Uvicorn worker in a separate PowerShell terminal. Port 8001
+keeps the benchmark separate from the development server on port 8000.
+
+```powershell
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8001 --workers 1 --no-access-log
+```
+
+In the project directory, use a second terminal to compare two short runs.
+
+```powershell
+New-Item -ItemType Directory -Force -Path locust-reports | Out-Null
+foreach ($users in 1, 5) {
+    uv run locust --headless -u $users -r $users -t 20s --only-summary --csv "locust-reports/quotes-$users" --html "locust-reports/quotes-$users.html"
+    if ($LASTEXITCODE -ne 0) { throw "Load test failed for $users users" }
+}
+Start-Process .\locust-reports\quotes-5.html
+```
+
+For live charts, run `uv run locust --web-host 127.0.0.1` and open
+[Locust](http://127.0.0.1:8089). Keep the target at `http://127.0.0.1:8001`.
+Stop both processes with Ctrl+C when finished.
+
+Compare the failure count, requests per second and 95th percentile response
+time. The pause between requests limits each user to at most ten requests
+per second. These short runs include startup effects and share the same
+machine for the client and server. They measure response times at a given
+load and do not establish maximum capacity.
+
+### Local results
+
+The local runs used Windows, Python 3.12.14, Locust 2.48.0 and one Uvicorn
+worker. To repeat the longer run in the Locust dashboard, set the target
+to 20 users, the spawn rate to 2 users per second and the run time to 60s.
+
+| Target users | Time limit | Requests | Failures | Mean requests/s | Median | P95 | P99 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 20 s | 181 | 0 | 9.46 | 2 ms | 3 ms | 24 ms |
+| 5 | 20 s | 880 | 0 | 45.67 | 5 ms | 6 ms | 9 ms |
+| 20 | 60 s | 9,788 | 0 | 162.94 | 8 ms | 13 ms | 20 ms |
+
+The 20-user run averaged 162.94 requests/s including ramp-up. Once all 20
+users were active, throughput stayed near 175 requests/s. The mean response
+time was 8.61 ms and the slowest response took 88 ms. All 9,788 requests
+returned HTTP 200 and the expected premium of 1,375.00 PLN.
+
+P95 rose from 6 ms to 13 ms between the 5-user and 20-user runs. The runs
+differed in duration and ramp-up, so repeat them with matching settings
+before drawing conclusions about scaling.
+
 ## Try a quote
 
 ```json

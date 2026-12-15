@@ -4,5 +4,6 @@ __pycache__/
 .coverage
 .coverage.*
 /htmlcov/
+/locust-reports/
 .env
 /AGENTS.md
