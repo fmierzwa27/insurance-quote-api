@@ -1,0 +1,27 @@
+name: Azure smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the deployed API
+        env:
+          AZURE_API_URL: ${{ vars.AZURE_API_URL }}
+        run: |
+          if [[ "$AZURE_API_URL" != https://*.azurecontainerapps.io ]]; then
+            echo "::error::Set AZURE_API_URL to the HTTPS app origin without /docs or a trailing slash."
+            exit 1
+          fi
+          python3 scripts/check_api.py --base-url "$AZURE_API_URL"

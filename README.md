@@ -35,14 +35,46 @@ to check the [example quote](#try-a-quote) over HTTP.
 uv run --no-project python scripts/check_api.py
 ```
 
-The check expects HTTP 200 and an annual premium of `"1375.00"`. Stop the
-container with Ctrl+C in the first terminal. Docker removes the stopped
-container and keeps the image for the next run.
+The [smoke test](#check-a-running-api) runs three cases against port 8080.
+Stop the container with Ctrl+C in the first terminal. Docker removes the
+stopped container and keeps the image for the next run.
 
 The [Dockerfile](Dockerfile) installs the locked runtime dependencies in
 a build stage. The final image runs Uvicorn as an unprivileged user on
 port 8000. The port mapping exposes it only on the host's loopback address
 at port 8080, leaving the development server on port 8000 available.
+
+## Check a running API
+
+[The smoke test](scripts/check_api.py) sends three requests to `POST /quotes`.
+Each uses a vehicle worth 50,000 PLN and one claim in the last three years.
+
+| Driver age | HTTP status | Expected result |
+| ---: | ---: | --- |
+| 24 | 200 | Premium of `"1375.00"` PLN |
+| 25 | 200 | Premium of `"1100.00"` PLN |
+| 17 | 422 | Minimum age validation error on `driver_age` |
+
+To check Azure Container Apps, run these commands in the same PowerShell
+session after signing in to Azure CLI. The app must already be deployed.
+
+```powershell
+$fqdn = az containerapp show --name insurance-quote-api --resource-group rg-insurance-quote-api --query properties.configuration.ingress.fqdn -o tsv
+if ($LASTEXITCODE -ne 0 -or -not $fqdn) { throw "Could not read the deployed hostname" }
+uv run --no-project python scripts/check_api.py --base-url "https://$fqdn"
+```
+
+The script prints the target and one `PASS` line per case. It retries
+connection errors and HTTP 502, 503 or 504 on the first case to allow for
+startup. A wrong premium, a wrong validation error or a failed TLS check
+immediately ends the run with a nonzero exit code.
+
+To run the same check from GitHub Actions, add a repository variable named
+`AZURE_API_URL` under **Settings > Secrets and variables > Actions > Variables**.
+Use the HTTPS origin ending in `.azurecontainerapps.io` without a trailing
+slash or `/docs`. Once the workflow is on the default branch, select
+**Actions > Azure smoke test > Run workflow**. This workflow sends requests
+to the public endpoint without Azure credentials. It does not deploy code.
 
 ## Continuous integration
 
