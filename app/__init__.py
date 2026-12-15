@@ -1,0 +1,1 @@
+"""Fictional motor insurance quotes."""

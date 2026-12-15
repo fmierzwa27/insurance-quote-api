@@ -1,0 +1,138 @@
+# Insurance Quote API
+
+A small FastAPI project for practicing AI-assisted test design and review.
+All prices, limits and risk factors are invented for this exercise.
+
+## Run locally
+
+Use Python 3.12 or newer and uv. Open the project folder in VS Code and run these commands in PowerShell.
+
+```powershell
+uv sync
+uv run pytest -q
+uv run uvicorn app.main:app --reload
+```
+
+The first sync needs access to PyPI. In VS Code select the Python interpreter
+at `.venv\Scripts\python.exe`. Open [Swagger UI](http://127.0.0.1:8000/docs),
+expand **POST /quotes**, choose **Try it out**, paste the example below and
+select **Execute**. Stop the server with Ctrl+C.
+
+## Continuous integration
+
+The [Tests workflow](.github/workflows/tests.yml) runs on Ubuntu with Python
+3.12 for pushes and pull requests. To reproduce the test steps locally, run
+these commands from the project root using Python 3.12.
+
+```powershell
+uv sync --locked
+uv run --no-sync pytest -q
+```
+
+The first command checks that `uv.lock` matches `pyproject.toml` and installs
+the locked dependencies. The second runs the tests in that environment.
+FastAPI's TestClient calls the application directly, so the tests run without
+a separate Uvicorn process.
+
+## Try a quote
+
+```json
+{
+  "driver_age": 24,
+  "vehicle_value_pln": 50000,
+  "claims_last_3_years": 1
+}
+```
+
+Expected response (HTTP 200)
+
+```json
+{"annual_premium_pln": "1375.00"}
+```
+
+All three fields are required JSON integers. The allowed ranges are 18–100
+years, 1,000–1,000,000 PLN and 0–20 claims. Both endpoints of each range
+are included. Missing fields, unknown fields, numeric strings, booleans and
+out-of-range values should return HTTP 422.
+
+## Follow the calculation
+
+1. FastAPI parses the request body using the Pydantic model in `app/quote.py`.
+2. The base premium is 2% of the vehicle value, or 1,000 PLN in this example.
+3. Drivers under 25 pay a 25% surcharge, bringing the amount to 1,250 PLN.
+4. Each claim adds 10% of the age-adjusted amount. One claim brings the total to 1,375 PLN. Two claims would add 20% in total.
+5. The calculator uses Decimal and rounds half up once at the end. The route in `app/main.py` returns the amount as a string to preserve both decimal places.
+
+Change the age from 24 to 25 while keeping the other inputs fixed. The expected
+premium is now 1,100 PLN. Change the age to 17 and check the validation error.
+
+## Review the tests
+
+`tests/test_pricing.py` compares calculated premiums with independently
+verified amounts for different ages, vehicle values and claim counts.
+
+`tests/test_quote.py` covers the formula and input validation. It runs with
+pytest or with the standard library test runner when Pydantic v2 is installed.
+
+```powershell
+uv run python -m unittest discover -s tests -p test_quote.py -v
+```
+
+`tests/test_api.py` uses FastAPI's TestClient to check the HTTP status,
+response body and location of an invalid field. Run it with `uv run pytest tests/test_api.py -v`.
+
+### AI-assisted test review
+
+Codex drafted the initial tests. An early rounding test used a vehicle worth
+1,001 PLN, age 24 and one claim. Both the correct and faulty implementations
+returned 27.53 PLN. A vehicle worth 1,003 PLN separates the two outcomes.
+
+| Calculation | Intermediate amount | Final amount |
+| --- | ---: | ---: |
+| Round only at the end | 25.075 × 1.10 = 27.5825 | 27.58 PLN |
+| Round after the age surcharge as well | 25.08 × 1.10 = 27.588 | 27.59 PLN |
+
+Four temporary changes were tested separately against the pricing tests in memory.
+Each change triggered a failing test. The changes are absent from the source.
+
+| Temporary change | Test that caught it |
+| --- | --- |
+| Apply the surcharge at age 25 | `test_age_25_pays_base_rate` |
+| Add the two surcharges instead of multiplying the factors | `test_age_and_claims_factors_multiply` |
+| Round before applying the claims factor | `test_rounding_happens_after_both_factors` |
+| Round ties to even | `test_half_grosz_rounds_up` |
+
+For a hands-on review, change `< 25` to `<= 25`, predict which cases will fail,
+run the tests, then restore `< 25` and rerun them.
+
+### Can the API lose grosze without failing a test?
+
+Both original HTTP success cases expected whole PLN amounts. An in-memory
+patch truncated the premium to whole PLN just before the route formatted
+the response. All 14 existing API tests still passed.
+
+Codex proposed changing the vehicle value from 50,000 to 50,001 PLN.
+The reviewer verified the expected premium independently. For a 30-year-old
+driver with no claims, each PLN of vehicle value costs two grosze, giving
+100,002 grosze in total. The accepted test, `test_premium_preserves_grosze`,
+checks for HTTP 200 and the exact JSON value `"1000.02"`.
+
+| API implementation | Returned premium | API test results after adding the case |
+| --- | --- | --- |
+| Truncated to whole PLN in memory | `"1000.00"` | 14 passed, only the new test failed |
+| Original | `"1000.02"` | 15 passed |
+
+### Does a high vehicle value test the upper limit?
+
+The reviewer flagged a gap in the proposed 900,000 PLN case. It yielded the
+correct premium of 18,000 PLN even when the maximum was off by one PLN in
+either direction. The model tests already covered the limit. Two new HTTP
+cases check what clients receive at the boundary, with age 30 and no claims.
+
+| Vehicle value | Expected response | In-memory change caught by this case |
+| --- | --- | --- |
+| 1,000,000 PLN | HTTP 200 with `"20000.00"` | Lowering the maximum to 999,999 PLN returned 422 |
+| 1,000,001 PLN | HTTP 422 with `less_than_equal` on `vehicle_value_pln` | Raising the maximum to 1,000,001 PLN returned 200 |
+
+Each change failed exactly one of the 17 API tests. All 17 passed with the
+original limit.
