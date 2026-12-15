@@ -78,7 +78,7 @@ to the public endpoint without Azure credentials. It does not deploy code.
 
 ## Continuous integration
 
-The [Tests workflow](.github/workflows/tests.yml) runs on Ubuntu with Python
+The [Tests and Azure deployment workflow](.github/workflows/tests.yml) runs on Ubuntu with Python
 3.12 for pushes and pull requests. To reproduce the test steps locally, run
 these commands from the project root using Python 3.12.
 
@@ -95,8 +95,64 @@ a separate Uvicorn process.
 
 The **Docker build and smoke test** job separately builds the image, starts
 a container and runs [the HTTP check](scripts/check_api.py) through its
-published port. It prints container logs if the check fails. The image
-stays on the runner.
+published port. It prints container logs if the check fails. Pull requests
+and feature branch pushes finish here.
+
+## Continuous deployment to Azure
+
+A push to `main` in `fmierzwa27/insurance-quote-api` deploys the API after
+both CI jobs pass. This includes merging a pull request. Deployments run
+one at a time. Only the deployment job can request a GitHub OIDC token.
+
+1. The container job saves the tested image as a GitHub Actions artifact
+   named `tested-image` with one day of retention. The deployment job
+   loads that image and signs in to Azure.
+2. [The deployment script](scripts/deploy.ps1) checks that the commit is
+   still at the tip of `main`, the public URL matches the app and the app
+   uses single revision mode.
+3. The script pushes the image to `acrinsurancequote27.azurecr.io` with the
+   Git commit SHA as its tag. It updates the existing `insurance-quote-api`
+   app in `rg-insurance-quote-api` using the image's SHA-256 digest.
+4. Once Azure reports the expected image and the latest revision is ready,
+   the job runs the three [smoke checks](#check-a-running-api) over HTTPS.
+
+### GitHub and Azure configuration
+
+The workflow uses the existing Azure resources. Configure the following
+values under **Settings > Secrets and variables > Actions**.
+
+| Name | GitHub setting | Value |
+| --- | --- | --- |
+| `AZURE_CLIENT_ID` | Repository secret | Client ID of `id-github-deploy` |
+| `AZURE_TENANT_ID` | Repository secret | Microsoft Entra tenant ID |
+| `AZURE_SUBSCRIPTION_ID` | Repository secret | Subscription containing the app |
+| `AZURE_API_URL` | Repository variable | HTTPS origin of the app without a trailing slash |
+
+The deployment identity trusts the GitHub OIDC subject for the repository's
+`main` branch. It has `AcrPush` on the registry and `Container Apps Contributor`
+on the app. The separate runtime identity `id-insurance-quote-api` keeps
+`AcrPull` on the registry. The workflow needs no Azure password.
+
+### Verify a release
+
+Open **Actions > Tests and Azure deployment** and select the run for the
+merged commit. Check the image digest, the ready revision name and all
+three `PASS` lines. If the artifact has expired, rerun all jobs for the
+current head of `main` to build and test a fresh image.
+
+A failed public smoke test marks the run as failed. The new revision may
+already be serving traffic. There is no automatic rollback. To restore
+a previous release, use its known good digest from a successful run.
+
+```powershell
+$digest = Read-Host "Previous image digest including sha256"
+if ($digest -cnotmatch '^sha256:[0-9a-f]{64}$') { throw "Invalid digest" }
+az containerapp update --name insurance-quote-api --resource-group rg-insurance-quote-api --image "acrinsurancequote27.azurecr.io/insurance-quote-api@$digest" -o none
+```
+
+For the first deployment, the original manually pushed image has the tag
+`v1`. After restoring a release, run **Azure smoke test** and fix or revert
+the change on `main` before the next deployment.
 
 ## Measure test coverage
 
