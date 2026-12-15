@@ -55,18 +55,18 @@ for ($attempt = 0; $attempt -lt 30; $attempt++) {
             return
         }
 
-        # With no replicas, the first HTTPS smoke request can trigger startup.
+        # If Azure omits the ready name, verify the revision receiving public traffic.
         if (-not $ready) {
             $revisions = az containerapp revision list --resource-group $group --name $app -o json |
                 ConvertFrom-Json
             $revision = $revisions | Where-Object { $_.name -eq $latest }
             $props = $revision.properties
-            $status += " running=$($props.runningState) traffic=$($props.trafficWeight)"
+            $status += " running=$($props.runningState) health=$($props.healthState) traffic=$($props.trafficWeight)"
             if ($props.active -and $props.trafficWeight -eq 100 -and
-                $props.runningState -eq 'ScaledToZero' -and
+                $props.runningState -in @('Running', 'ScaledToZero') -and
                 -not $props.provisioningError -and $props.healthState -ne 'Unhealthy' -and
                 $props.template.containers[0].image -ceq $image) {
-                Write-Output "Scaled-to-zero revision: $latest (100% traffic). Starting HTTPS smoke checks."
+                Write-Output "Routed revision: $latest ($($props.runningState), 100% traffic). Starting HTTPS smoke checks."
                 return
             }
         }
