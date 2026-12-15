@@ -1,11 +1,16 @@
 # Insurance Quote API
 
-A small FastAPI project for practicing AI-assisted test design and review.
-All prices, limits and risk factors are invented for this exercise.
+[![Tests and Azure deployment](https://github.com/fmierzwa27/insurance-quote-api/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/fmierzwa27/insurance-quote-api/actions/workflows/tests.yml)
+
+`POST /quotes` calculates a fictional annual motor insurance premium in PLN.
+FastAPI validates the driver's age, vehicle value and claims history, then
+applies fixed pricing rules using Python's `Decimal`. The API stores no quotes.
+
+[Run locally](#run-locally) | [Docker](#run-with-docker) | [Example request](#try-a-quote) | [Architecture](#architecture) | [Tests](#review-the-tests) | [Test design](#ai-assisted-test-review) | [Load testing](#run-a-local-load-test) | [Azure](#continuous-deployment-to-azure)
 
 ## Run locally
 
-Use Python 3.12 or newer and uv. Open the project folder in VS Code and run these commands in PowerShell.
+Use Python 3.12 or newer and uv. Run these commands in PowerShell from the project root.
 
 ```powershell
 uv sync
@@ -13,9 +18,8 @@ uv run pytest -q
 uv run uvicorn app.main:app --reload
 ```
 
-The first sync needs access to PyPI. In VS Code select the Python interpreter
-at `.venv\Scripts\python.exe`. Open [Swagger UI](http://127.0.0.1:8000/docs),
-expand **POST /quotes**, choose **Try it out**, paste the example below and
+The first sync needs access to PyPI. Open [Swagger UI](http://127.0.0.1:8000/docs),
+expand **POST /quotes**, choose **Try it out**, paste the [example request](#try-a-quote) and
 select **Execute**. Stop the server with Ctrl+C.
 
 ## Run with Docker
@@ -44,6 +48,55 @@ a build stage. The final image runs Uvicorn as an unprivileged user on
 port 8000. The port mapping exposes it only on the host's loopback address
 at port 8080, leaving the development server on port 8000 available.
 
+## Try a quote
+
+```json
+{
+  "driver_age": 24,
+  "vehicle_value_pln": 50000,
+  "claims_last_3_years": 1
+}
+```
+
+Expected response (HTTP 200)
+
+```json
+{"annual_premium_pln": "1375.00"}
+```
+
+All three fields are required JSON integers. The allowed ranges are 18–100
+years, 1,000–1,000,000 PLN and 0–20 claims. Both endpoints of each range
+are included. Missing fields, unknown fields, numeric strings, booleans and
+out-of-range values should return HTTP 422.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    client["Client"] -->|"POST /quotes"| validation{"Valid QuoteRequest?"}
+    validation -->|No| error["HTTP 422 - Validation details"]
+    validation -->|Yes| route["FastAPI: create_quote"]
+    route --> pricing["calculate_premium"]
+    pricing -->|Decimal| response["QuoteResponse"]
+    response --> success["HTTP 200 - Annual premium in PLN"]
+```
+
+FastAPI validates the body against [QuoteRequest](app/quote.py) before calling
+[create_quote](app/main.py). Invalid input skips the pricing calculation.
+The [pricing function](app/quote.py) has no HTTP dependencies and can be
+tested directly. The route formats the result as a string with two decimal places.
+
+### Follow the calculation
+
+1. The example passes validation with age 24, a vehicle worth 50,000 PLN and one claim.
+2. The base premium is 2% of the vehicle value, or 1,000 PLN in this example.
+3. Drivers under 25 pay a 25% surcharge, bringing the amount to 1,250 PLN.
+4. Each claim adds 10% of the age-adjusted amount. One claim brings the total to 1,375 PLN. Two claims would add 20% in total.
+5. The calculator rounds once to the nearest grosz using `ROUND_HALF_UP`. The response contains `"1375.00"`.
+
+Change the age from 24 to 25 while keeping the other inputs fixed. The expected
+premium is now 1,100 PLN. Change the age to 17 and check the validation error.
+
 ## Check a running API
 
 [The smoke test](scripts/check_api.py) sends three requests to `POST /quotes`.
@@ -54,6 +107,14 @@ Each uses a vehicle worth 50,000 PLN and one claim in the last three years.
 | 24 | 200 | Premium of `"1375.00"` PLN |
 | 25 | 200 | Premium of `"1100.00"` PLN |
 | 17 | 422 | Minimum age validation error on `driver_age` |
+
+To test the local Uvicorn server, leave it running and open a second PowerShell terminal.
+
+```powershell
+uv run --no-project python scripts/check_api.py --base-url http://127.0.0.1:8000
+```
+
+For Docker, omit `--base-url` to use port 8080.
 
 To check Azure Container Apps, run these commands in the same PowerShell
 session after signing in to Azure CLI. The app must already be deployed.
@@ -159,6 +220,21 @@ For the first deployment, the original manually pushed image has the tag
 `v1`. After restoring a release, run **Azure smoke test** and fix or revert
 the change on `main` before the next deployment.
 
+## Review the tests
+
+`tests/test_pricing.py` compares calculated premiums with independently
+verified amounts for different ages, vehicle values and claim counts.
+
+`tests/test_quote.py` covers the formula and input validation. It runs with
+pytest or with the standard library test runner when Pydantic v2 is installed.
+
+```powershell
+uv run python -m unittest discover -s tests -p test_quote.py -v
+```
+
+`tests/test_api.py` uses FastAPI's TestClient to check the HTTP status,
+response body and location of an invalid field. Run it with `uv run pytest tests/test_api.py -v`.
+
 ## Measure test coverage
 
 Use the following commands in PowerShell to measure the application code,
@@ -190,7 +266,7 @@ the exact point at which the surcharge stops.
 
 ## Run a local load test
 
-The [Locust scenario](locustfile.py) sends the example below to `POST /quotes`.
+The [Locust scenario](locustfile.py) sends the [example request](#try-a-quote) to `POST /quotes`.
 Each virtual user waits 100 ms after each response. A request fails if it
 times out, returns a status other than 200 or returns anything other than
 the expected JSON object. The client timeout is five seconds.
@@ -275,54 +351,7 @@ uv run uvicorn app.main:app --host 127.0.0.1 --port 8001 --workers 1
 Repeat the Locust command in the second terminal, changing only the target
 port from `8080` to `8001`.
 
-## Try a quote
-
-```json
-{
-  "driver_age": 24,
-  "vehicle_value_pln": 50000,
-  "claims_last_3_years": 1
-}
-```
-
-Expected response (HTTP 200)
-
-```json
-{"annual_premium_pln": "1375.00"}
-```
-
-All three fields are required JSON integers. The allowed ranges are 18–100
-years, 1,000–1,000,000 PLN and 0–20 claims. Both endpoints of each range
-are included. Missing fields, unknown fields, numeric strings, booleans and
-out-of-range values should return HTTP 422.
-
-## Follow the calculation
-
-1. FastAPI parses the request body using the Pydantic model in `app/quote.py`.
-2. The base premium is 2% of the vehicle value, or 1,000 PLN in this example.
-3. Drivers under 25 pay a 25% surcharge, bringing the amount to 1,250 PLN.
-4. Each claim adds 10% of the age-adjusted amount. One claim brings the total to 1,375 PLN. Two claims would add 20% in total.
-5. The calculator uses Decimal and rounds half up once at the end. The route in `app/main.py` returns the amount as a string to preserve both decimal places.
-
-Change the age from 24 to 25 while keeping the other inputs fixed. The expected
-premium is now 1,100 PLN. Change the age to 17 and check the validation error.
-
-## Review the tests
-
-`tests/test_pricing.py` compares calculated premiums with independently
-verified amounts for different ages, vehicle values and claim counts.
-
-`tests/test_quote.py` covers the formula and input validation. It runs with
-pytest or with the standard library test runner when Pydantic v2 is installed.
-
-```powershell
-uv run python -m unittest discover -s tests -p test_quote.py -v
-```
-
-`tests/test_api.py` uses FastAPI's TestClient to check the HTTP status,
-response body and location of an invalid field. Run it with `uv run pytest tests/test_api.py -v`.
-
-### AI-assisted test review
+## AI-assisted test review
 
 Codex drafted the initial tests. An early rounding test used a vehicle worth
 1,001 PLN, age 24 and one claim. Both the correct and faulty implementations
