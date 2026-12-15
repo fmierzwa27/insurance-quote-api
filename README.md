@@ -3,7 +3,7 @@
 [![Tests and Azure deployment](https://github.com/fmierzwa27/insurance-quote-api/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/fmierzwa27/insurance-quote-api/actions/workflows/tests.yml)
 
 `POST /quotes` calculates a fictional annual motor insurance premium in PLN.
-FastAPI validates the driver's age, vehicle value and claims history, then
+FastAPI validates the driver's age, vehicle value, claims history and mileage, then
 applies fixed pricing rules using Python's `Decimal`. The API stores no quotes.
 
 [Run locally](#run-locally) | [Docker](#run-with-docker) | [Example request](#try-a-quote) | [Architecture](#architecture) | [Tests](#review-the-tests) | [Test design](#ai-assisted-test-review) | [Load testing](#run-a-local-load-test) | [Azure](#continuous-deployment-to-azure)
@@ -50,11 +50,15 @@ at port 8080, leaving the development server on port 8000 available.
 
 ## Try a quote
 
+`vehicle_mileage_km` is required. Clients using the previous three-field
+request must include the total odometer reading in kilometres or receive HTTP 422.
+
 ```json
 {
   "driver_age": 24,
   "vehicle_value_pln": 50000,
-  "claims_last_3_years": 1
+  "claims_last_3_years": 1,
+  "vehicle_mileage_km": 75000
 }
 ```
 
@@ -64,10 +68,15 @@ Expected response (HTTP 200)
 {"annual_premium_pln": "1375.00"}
 ```
 
-All three fields are required JSON integers. The allowed ranges are 18–100
-years, 1,000–1,000,000 PLN and 0–20 claims. Both endpoints of each range
-are included. Missing fields, unknown fields, numeric strings, booleans and
-out-of-range values should return HTTP 422.
+All four fields must be JSON integers. Missing or unknown fields, numeric
+strings, floats, booleans, nulls and out-of-range values return HTTP 422.
+
+| Field | Minimum | Maximum |
+| --- | ---: | ---: |
+| `driver_age` | 18 | 100 |
+| `vehicle_value_pln` | 1,000 | 1,000,000 |
+| `claims_last_3_years` | 0 | 20 |
+| `vehicle_mileage_km` | 0 | 1,000,000 |
 
 ## Architecture
 
@@ -92,7 +101,16 @@ tested directly. The route formats the result as a string with two decimal place
 2. The base premium is 2% of the vehicle value, or 1,000 PLN in this example.
 3. Drivers under 25 pay a 25% surcharge, bringing the amount to 1,250 PLN.
 4. Each claim adds 10% of the age-adjusted amount. One claim brings the total to 1,375 PLN. Two claims would add 20% in total.
-5. The calculator rounds once to the nearest grosz using `ROUND_HALF_UP`. The response contains `"1375.00"`.
+5. At 75,000 km the mileage factor is 1.00, so the premium stays at 1,375 PLN.
+6. The calculator rounds once to the nearest grosz using `ROUND_HALF_UP`. The response contains `"1375.00"`.
+
+| Total mileage in km (inclusive) | Factor |
+| --- | ---: |
+| 0–50,000 | 0.95 |
+| 50,001–100,000 | 1.00 |
+| 100,001–200,000 | 1.10 |
+| 200,001–300,000 | 1.15 |
+| 300,001–1,000,000 | 1.25 |
 
 Change the age from 24 to 25 while keeping the other inputs fixed. The expected
 premium is now 1,100 PLN. Change the age to 17 and check the validation error.
@@ -100,7 +118,7 @@ premium is now 1,100 PLN. Change the age to 17 and check the validation error.
 ## Check a running API
 
 [The smoke test](scripts/check_api.py) sends three requests to `POST /quotes`.
-Each uses a vehicle worth 50,000 PLN and one claim in the last three years.
+Each uses a vehicle worth 50,000 PLN with 75,000 km and one claim in the last three years.
 
 | Driver age | HTTP status | Expected result |
 | ---: | ---: | --- |
@@ -223,7 +241,7 @@ the change on `main` before the next deployment.
 ## Review the tests
 
 `tests/test_pricing.py` compares calculated premiums with independently
-verified amounts for different ages, vehicle values and claim counts.
+verified amounts for different ages, vehicle values, claim counts and mileage bands.
 
 `tests/test_quote.py` covers the formula and input validation. It runs with
 pytest or with the standard library test runner when Pydantic v2 is installed.
@@ -258,7 +276,7 @@ uncovered. Try the opposite experiment with a single HTTP request.
 uv run pytest tests/test_api.py::test_valid_quote_without_claims -q --cov=app --cov-branch
 ```
 
-In the initial measurement, this one test executed all 23 statements.
+Before mileage pricing was added, this one test executed all 23 statements.
 It used a 30-year-old driver and never exercised the young-driver surcharge.
 The age condition fits on one line, so the report counted zero branch
 destinations. The age 24 and 25 tests still matter because they check
@@ -300,6 +318,9 @@ machine for the client and server. They measure response times at a given
 load and do not establish maximum capacity.
 
 ### Local results
+
+The measurements below predate the required mileage field. The current
+scenario uses 75,000 km and expects the same premium.
 
 The local runs used Windows, Python 3.12.14, Locust 2.48.0 and one Uvicorn
 worker. To repeat the longer run in the Locust dashboard, set the target
