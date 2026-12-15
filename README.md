@@ -115,9 +115,10 @@ one at a time. Only the deployment job can request a GitHub OIDC token.
    app in `rg-insurance-quote-api` using the image's SHA-256 digest.
 4. The job runs three [smoke checks](#check-a-running-api) over HTTPS once
    Azure reports the expected image and the latest revision is ready.
-   If the ready revision name is empty, the first request can start a
-   scaled-to-zero revision. The script first verifies that the latest
-   revision is active, uses the expected digest and receives 100% of traffic.
+   If the ready revision name is empty, the script checks that the latest
+   revision is active, uses the expected digest, receives 100% of traffic
+   and reports `Running` or `ScaledToZero` without a provisioning error or
+   an unhealthy status. The first request can start a scaled-to-zero revision.
    All three checks must still pass.
 
 ### GitHub and Azure configuration
